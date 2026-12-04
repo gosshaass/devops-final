@@ -1,0 +1,61 @@
+---
+- name: Deploy DevOps Final on Ubuntu
+  hosts: localhost
+  connection: local
+  become: true
+  vars:
+    deploy_dir: /opt/devops-final
+
+  tasks:
+    - name: Check Docker CLI
+      ansible.builtin.command: docker --version
+      register: docker_cli
+      changed_when: false
+      failed_when: false
+
+    - name: Install Docker and Compose
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-buildx
+          - docker-compose-v2
+        state: present
+        update_cache: true
+      when: docker_cli.rc != 0
+
+    - name: Start Docker service
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Create deployment directory
+      ansible.builtin.file:
+        path: '{{ deploy_dir }}'
+        state: directory
+        mode: '0755'
+
+    - name: Copy project files needed by Compose
+      ansible.builtin.copy:
+        src: '{{ item }}'
+        dest: '{{ deploy_dir }}/'
+        mode: '0644'
+        directory_mode: '0755'
+      loop:
+        - docker-compose.yml
+        - prometheus.yml
+        - Dockerfile
+        - .dockerignore
+        - package.json
+        - package-lock.json
+        - src
+        - grafana
+
+    - name: Build and start the Compose stack
+      ansible.builtin.command: docker compose --ansi never --progress plain up -d --build
+      args:
+        chdir: '{{ deploy_dir }}'
+      register: compose_up
+      changed_when: >-
+        (compose_up.stdout ~ '\n' ~ compose_up.stderr)
+        is search('(?m)^\s*(?:Container|Network|Volume)\s+\S+\s+(?:Creating|Recreating|Starting|Created|Recreated|Started)\s*$')
